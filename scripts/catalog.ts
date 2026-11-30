@@ -7,8 +7,32 @@ const categories = new Set(Object.keys(categoryLabels));
 const repoPattern = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})\/[a-zA-Z0-9._-]{1,100}$/;
 const namePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const shaPattern = /^[a-f0-9]{40}$/;
+// An image named by its content, in any public registry, with the registry's
+// host written out: `<registry>/<name>[:tag]@sha256:<digest>`. A tag alone can
+// be moved to other content after the listing is reviewed. The host is a DNS
+// name on the default HTTPS port: no address literal, no port.
+const imagePattern = /^((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})\/([a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@(sha256:[a-f0-9]{64})$/;
+const registryHostPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const REGISTRY_TIMEOUT_MS = 15_000;
 
-export type Listing = { repo: string; categories: string[] };
+/** Where an image is asked for: Docker Hub's registry answers on another host than its name. */
+export function imageLocation(image: string): { host: string; repository: string; digest: string } | null {
+  const match = image.length <= 400 ? imagePattern.exec(image) : null;
+  if (!match) return null;
+  const [, registry, repository, digest] = match;
+  if (registry === "docker.io" || registry === "index.docker.io" || registry === "registry-1.docker.io") {
+    // An official image is written with one part and kept under `library/`.
+    return { host: "registry-1.docker.io", repository: repository.includes("/") ? repository : `library/${repository}`, digest };
+  }
+  return { host: registry, repository, digest };
+}
+
+/**
+ * A plugin compiled from its TypeScript source lists `repo` and `categories`,
+ * and follows its default branch. A plugin published as a container image
+ * also pins `image` and the `commit` that image was built from.
+ */
+export type Listing = { repo: string; categories: string[]; image?: string; commit?: string };
 export type CatalogPermission = { permission: string; required: boolean; reason: string };
 const permissionNames = new Set(['ai_generate', 'projects_read', 'environments_read', 'deployments_read', 'events_read', 'api_read', 'api_write']);
 
@@ -31,6 +55,8 @@ export type CatalogPlugin = {
   category: string; repository: string; docsUrl: string | null; logoUrl: string | null;
   screenshots: { url: string; alt: string; caption: string }[];
   latestVersion: string; platforms: string[]; commit: string; readmeUrl: string;
+  /** Present when the plugin is added from a published image, named by digest. */
+  image?: string;
   validation: { metadata: "passed"; build: "not_run" | "passed" };
 };
 
@@ -38,8 +64,17 @@ export function parseListing(filename: string, value: unknown): Listing {
   if (!namePattern.test(filename)) throw new Error(`Invalid listing filename: ${filename}`);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${filename}: expected object`);
   const data = value as Record<string, unknown>;
-  if (Object.keys(data).sort().join(",") !== "categories,repo") throw new Error(`${filename}: only repo and categories are allowed`);
+  const keys = Object.keys(data).sort().join(",");
+  if (keys !== "categories,repo" && keys !== "categories,commit,image,repo") throw new Error(`${filename}: only repo and categories are allowed, with image and commit together for a plugin published as an image`);
   if (typeof data.repo !== "string" || !repoPattern.test(data.repo) || data.repo.includes("..")) throw new Error(`${filename}: invalid GitHub owner/repo`);
+  if ("image" in data) {
+    const image = typeof data.image === "string" ? imageLocation(data.image) : null;
+    if (!image) throw new Error(`${filename}: image must be <registry>/<name>@sha256:<digest>, with the registry's host written out`);
+    // On ghcr.io an image is published under the account that owns the listed
+    // repository. Other registries have no such tie to check.
+    if (image.host === "ghcr.io" && (!image.repository.includes("/") || image.repository.split("/")[0] !== data.repo.split("/")[0].toLowerCase())) throw new Error(`${filename}: image must belong to the owner of ${data.repo}`);
+    if (typeof data.commit !== "string" || !shaPattern.test(data.commit)) throw new Error(`${filename}: commit must be the full SHA the image was built from`);
+  }
   if (!Array.isArray(data.categories) || data.categories.length === 0 || data.categories.some(c => typeof c !== "string" || !categories.has(c)) || new Set(data.categories).size !== data.categories.length) throw new Error(`${filename}: invalid categories`);
   return data as Listing;
 }
@@ -50,8 +85,11 @@ async function githubJson(url: string, fetcher: typeof fetch): Promise<any> {
   return response.json();
 }
 
-async function githubText(repo: string, sha: string, path: string, fetcher: typeof fetch): Promise<string> {
+async function githubText(repo: string, sha: string, path: string, fetcher: typeof fetch): Promise<string>;
+async function githubText(repo: string, sha: string, path: string, fetcher: typeof fetch, optional: true): Promise<string | null>;
+async function githubText(repo: string, sha: string, path: string, fetcher: typeof fetch, optional = false): Promise<string | null> {
   const response = await fetcher(`https://raw.githubusercontent.com/${repo}/${sha}/${path}`);
+  if (optional && response.status === 404) return null;
   if (!response.ok) throw new Error(`${repo}@${sha}: missing ${path} (${response.status})`);
   const contentLength = Number(response.headers.get("content-length") ?? 0);
   if (contentLength > 1024 * 1024) throw new Error(`${repo}@${sha}: ${path} too large`);
@@ -65,24 +103,106 @@ function requiredString(value: unknown, context: string): string {
   return value.trim();
 }
 
+/** What a listing shows, read from the plugin's own repository at one commit. */
+type Source = { manifest: any; version: unknown; description: unknown; displayName: unknown; author: unknown; compiled: boolean };
+
+/**
+ * `package.json` and its `temps` key, or for a plugin that has none (one not
+ * written in TypeScript) `Cargo.toml` and its `[package.metadata.temps]` table.
+ */
+async function readSource(repo: string, sha: string, fetcher: typeof fetch): Promise<Source> {
+  const packageJson = await githubText(repo, sha, "package.json", fetcher, true);
+  if (packageJson !== null) {
+    const pkg = JSON.parse(packageJson);
+    if (!pkg?.temps || typeof pkg.temps !== "object") throw new Error(`${repo}: package.json missing temps manifest`);
+    return { manifest: pkg.temps, version: pkg.version, description: pkg.description, displayName: pkg.displayName, author: typeof pkg.author === "string" ? pkg.author : pkg.author?.name, compiled: true };
+  }
+  const cargoToml = await githubText(repo, sha, "Cargo.toml", fetcher, true);
+  if (cargoToml === null) throw new Error(`${repo}@${sha}: missing package.json or Cargo.toml`);
+  const crate = (Bun.TOML.parse(cargoToml) as any)?.package;
+  const manifest = crate?.metadata?.temps;
+  if (!manifest || typeof manifest !== "object") throw new Error(`${repo}: Cargo.toml missing [package.metadata.temps]`);
+  const author = Array.isArray(crate.authors) && typeof crate.authors[0] === "string" ? crate.authors[0].replace(/\s*<[^>]*>\s*$/, "") : undefined;
+  return { manifest, version: crate.version, description: crate.description, displayName: undefined, author, compiled: false };
+}
+
+const manifestTypes = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json";
+
+/** One request to a registry: HTTPS, no credentials of ours, bounded, never redirected. */
+function askRegistry(url: string, fetcher: typeof fetch, init: RequestInit = {}): Promise<Response> {
+  return fetcher(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS) });
+}
+
+/** The `Bearer` challenge a registry answers an anonymous request with. */
+function tokenUrl(challenge: string | null, repository: string): string | null {
+  if (!challenge || !/^Bearer\s/i.test(challenge)) return null;
+  const field = (name: string) => new RegExp(`${name}="([^"]{1,300})"`).exec(challenge)?.[1];
+  const realm = field("realm");
+  if (!realm) return null;
+  let url: URL;
+  try { url = new URL(realm); } catch { return null; }
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "" || !registryHostPattern.test(url.hostname)) return null;
+  const service = field("service");
+  if (service) url.searchParams.set("service", service);
+  // The scope is ours, not the registry's: one repository, pull only.
+  url.searchParams.set("scope", `repository:${repository}:pull`);
+  return url.toString();
+}
+
+/**
+ * The image a listing names must exist and be pullable by anyone, asked the
+ * way any client asks: the manifest by digest, and when the registry wants a
+ * token first, the anonymous one it hands to everybody.
+ */
+async function verifyImage(image: string, fetcher: typeof fetch): Promise<void> {
+  const location = imageLocation(image);
+  if (!location) throw new Error(`${image}: not an image pinned by digest`);
+  const manifest = `https://${location.host}/v2/${location.repository}/manifests/${location.digest}`;
+  const ask = (token?: string) => askRegistry(manifest, fetcher, { method: "HEAD", headers: { Accept: manifestTypes, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  let found: Response;
+  try {
+    found = await ask();
+    if (found.status === 401) {
+      const url = tokenUrl(found.headers.get("www-authenticate"), location.repository);
+      if (!url) throw new Error(`${image}: image is not public (the registry offers no anonymous token)`);
+      const granted = await askRegistry(url, fetcher);
+      const body = granted.ok ? await granted.json() : undefined;
+      const token = body?.token ?? body?.access_token;
+      if (typeof token !== "string" || !/^[\x21-\x7e]{1,8192}$/.test(token)) throw new Error(`${image}: image is not public (${granted.status})`);
+      found = await ask(token);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(`${image}: `)) throw error;
+    throw new Error(`${image}: ${location.host} could not be asked for this image (${error instanceof Error ? error.message : String(error)})`);
+  }
+  if (!found.ok) throw new Error(`${image}: no public image has this digest (${found.status})`);
+}
+
 export async function resolvePlugin(name: string, listing: Listing, fetcher: typeof fetch = fetch): Promise<CatalogPlugin> {
   const repo = await githubJson(`${API}/repos/${listing.repo}`, fetcher);
   if (repo.private || repo.full_name?.toLowerCase() !== listing.repo.toLowerCase()) throw new Error(`${listing.repo}: repository is private or renamed`);
-  const branch = requiredString(repo.default_branch, `${listing.repo} default branch`);
-  const commit = await githubJson(`${API}/repos/${listing.repo}/commits/${encodeURIComponent(branch)}`, fetcher);
-  const sha = requiredString(commit.sha, `${listing.repo} commit`);
+  // An image was built from one commit, so its listing names it. A plugin
+  // compiled from source follows its default branch.
+  let sha = listing.commit;
+  if (sha === undefined) {
+    const branch = requiredString(repo.default_branch, `${listing.repo} default branch`);
+    const commit = await githubJson(`${API}/repos/${listing.repo}/commits/${encodeURIComponent(branch)}`, fetcher);
+    sha = requiredString(commit.sha, `${listing.repo} commit`);
+  }
   if (!shaPattern.test(sha)) throw new Error(`${listing.repo}: invalid commit SHA`);
-  const pkg = JSON.parse(await githubText(listing.repo, sha, "package.json", fetcher));
-  const manifest = pkg?.temps;
-  if (!manifest || typeof manifest !== "object") throw new Error(`${listing.repo}: package.json missing temps manifest`);
+  const source = await readSource(listing.repo, sha, fetcher);
+  const { manifest } = source;
+  // Only a TypeScript entrypoint is compiled here to check a source listing.
+  if (!source.compiled && listing.image === undefined) throw new Error(`${listing.repo}: a plugin without package.json is listed by its image and commit`);
   if (requiredString(manifest.name, `${listing.repo} temps.name`) !== name) throw new Error(`${listing.repo}: temps.name must match ${name}`);
+  if (listing.image !== undefined) await verifyImage(listing.image, fetcher);
   const readme = await githubText(listing.repo, sha, "README.md", fetcher);
   if (!readme.trim()) throw new Error(`${listing.repo}: README.md is empty`);
-  const title = requiredString(manifest.title ?? pkg.displayName ?? name, `${listing.repo} title`);
-  const summary = requiredString(manifest.summary ?? pkg.description, `${listing.repo} summary`);
-  const description = requiredString(manifest.description ?? pkg.description, `${listing.repo} description`);
-  const author = typeof pkg.author === "string" ? pkg.author : pkg.author?.name;
-  const version = requiredString(pkg.version, `${listing.repo} version`);
+  const title = requiredString(manifest.title ?? source.displayName ?? name, `${listing.repo} title`);
+  const summary = requiredString(manifest.summary ?? source.description, `${listing.repo} summary`);
+  const description = requiredString(manifest.description ?? source.description, `${listing.repo} description`);
+  const author = source.author;
+  const version = requiredString(source.version, `${listing.repo} version`);
   const platforms = Array.isArray(manifest.platforms) ? manifest.platforms : [];
   if (platforms.some((p: unknown) => typeof p !== "string" || !/^[a-z0-9_-]+$/.test(p))) throw new Error(`${listing.repo}: invalid platforms`);
   const permissions = parsePermissions(manifest.permissions, `${listing.repo} temps.permissions`);
@@ -98,6 +218,7 @@ export async function resolvePlugin(name: string, listing: Listing, fetcher: typ
     ...(permissions !== undefined ? { permissions } : {}),
     name, title, summary, description, author: requiredString(author ?? repo.owner?.login, `${listing.repo} author`),
     category: categoryLabels[listing.categories[0]], repository: `https://github.com/${listing.repo}`,
+    ...(listing.image !== undefined ? { image: listing.image } : {}),
     docsUrl: typeof manifest.docsUrl === "string" && /^https:\/\//.test(manifest.docsUrl) ? manifest.docsUrl : null,
     logoUrl: asset(manifest.logo), screenshots: shots.map((shot: any) => {
       const url = asset(shot?.path);
@@ -121,7 +242,16 @@ export async function generate(root: string, fetcher: typeof fetch = fetch) {
     repos.add(listing.repo.toLowerCase());
     plugins.push(await resolvePlugin(name, listing, fetcher));
   }
-  return { schema_version: 1, generated_at: new Date().toISOString(), plugins };
+  // Version 2 is the one in which a listing may name an image.
+  return { schema_version: 2, generated_at: new Date().toISOString(), plugins };
+}
+
+/**
+ * The plugins this repository compiles to check them: the ones listed as
+ * source. An image is built by its author and is only checked to exist.
+ */
+export function buildPlan(plugins: CatalogPlugin[]) {
+  return plugins.filter(plugin => plugin.image === undefined).map(plugin => ({ repository: plugin.repository, commit: plugin.commit }));
 }
 
 if (import.meta.main) {
@@ -130,16 +260,16 @@ if (import.meta.main) {
   if (mode !== "--check" && mode !== "--write" && mode !== "--plan") throw new Error("Usage: bun scripts/catalog.ts --check|--write|--plan");
   const catalog = await generate(root);
   if (mode === "--plan") {
-    console.log(JSON.stringify(catalog.plugins.map(plugin => ({ repository: plugin.repository, commit: plugin.commit }))));
+    console.log(JSON.stringify(buildPlan(catalog.plugins)));
     process.exit(0);
   }
   if (mode === "--write") {
     if (process.env.CATALOG_BUILD_VERIFIED === "1") {
       const plan = JSON.parse(await readFile(join(root, ".catalog-build-plan.json"), "utf8"));
-      if (!Array.isArray(plan) || JSON.stringify(plan) !== JSON.stringify(catalog.plugins.map(plugin => ({ repository: plugin.repository, commit: plugin.commit })))) {
+      if (!Array.isArray(plan) || JSON.stringify(plan) !== JSON.stringify(buildPlan(catalog.plugins))) {
         throw new Error("Build plan does not match resolved catalog commits");
       }
-      for (const plugin of catalog.plugins) plugin.validation.build = "passed";
+      for (const plugin of catalog.plugins) if (plugin.image === undefined) plugin.validation.build = "passed";
     }
     await writeFile(join(root, "registry/catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`);
   }
