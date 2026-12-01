@@ -26,3 +26,10 @@ for (const path of ["../.github/workflows/catalog.yml", "./validate-build.sh"]) 
     }
   });
 }
+
+test("the published catalog is version 2, and only a listing pinned by digest may skip the compile check", async () => {
+  const source = await Bun.file(new URL("../.github/workflows/catalog.yml", import.meta.url)).text();
+  expect(source).toContain(".schema_version == 2");
+  expect(source).toContain('@sha256:[a-f0-9]{64}$")) and .validation.build == "not_run"');
+  expect(source).toContain('else .validation.build == "passed" end');
+});

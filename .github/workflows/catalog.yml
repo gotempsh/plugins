@@ -126,15 +126,19 @@ jobs:
           test -f verified-catalog/catalog.json
           test ! -L verified-catalog/catalog.json
           test "$(wc -c < verified-catalog/catalog.json)" -le 5242880
+          # A plugin listed as source was compiled here. One listed by image
+          # was built by its author: it names content by digest instead.
           jq -e '
-            .schema_version == 1 and
+            .schema_version == 2 and
             (.generated_at | type == "string") and
             (.plugins | type == "array" and all(.[];
               (.name | type == "string") and
               (.commit | test("^[a-f0-9]{40}$")) and
               (.repository | startswith("https://github.com/")) and
               (.validation.metadata == "passed") and
-              (.validation.build == "passed")
+              (if has("image")
+               then (.image | test("^[a-z0-9.-]+\\.[a-z]+/[a-z0-9._/-]+(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$")) and .validation.build == "not_run"
+               else .validation.build == "passed" end)
             ))
           ' verified-catalog/catalog.json
           cp verified-catalog/catalog.json registry/catalog.json
