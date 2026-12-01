@@ -1,4 +1,6 @@
 {
   "repo": "gotempsh/temps-plugin-site-crawl",
-  "categories": ["seo", "automation"]
+  "categories": ["seo", "automation"],
+  "image": "ghcr.io/gotempsh/temps-plugin-site-crawl:v0.1.1@sha256:828fb8df973848665183b9533c5c2f2a068e7a748106a2612c0df775712d5197",
+  "commit": "31011b7865454262f72f28ca453f62646945adb9"
 }
