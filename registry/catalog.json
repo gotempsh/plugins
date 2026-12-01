@@ -1,12 +1,12 @@
 {
-  "schema_version": 1,
-  "generated_at": "2026-11-30T13:54:45.485Z",
+  "schema_version": 2,
+  "generated_at": "2026-12-01T12:13:33.252Z",
   "plugins": [
     {
       "name": "my-plugin",
       "title": "My plugin",
-      "summary": "A hello-world native Temps plugin",
-      "description": "A hello-world native Temps plugin",
+      "summary": "A hello-world Temps plugin that runs as a Temps service",
+      "description": "A hello-world Temps plugin that runs as a Temps service",
       "author": "David Viejo",
       "category": "Development",
       "repository": "https://github.com/gotempsh/temps-plugin-template",
@@ -14,27 +14,20 @@
       "logoUrl": null,
       "screenshots": [
         {
-          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/77433f82e9dfa581b4486f465f19124ff16dd50c/assets/plugin-light.png",
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/b2a4233e20db3dad85286652538439d2d15f2617/assets/plugin-light.png",
           "alt": "My plugin in light mode, showing its online status and hello-world API response",
           "caption": "The starter plugin running inside Temps in light mode."
         },
         {
-          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/77433f82e9dfa581b4486f465f19124ff16dd50c/assets/plugin-dark.png",
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/b2a4233e20db3dad85286652538439d2d15f2617/assets/plugin-dark.png",
           "alt": "My plugin in dark mode, showing its online status and hello-world API response",
           "caption": "The same plugin UI adapts to dark mode."
         }
       ],
       "latestVersion": "0.1.1",
-      "platforms": [
-        "linux-amd64-gnu",
-        "linux-arm64-gnu",
-        "linux-amd64-musl",
-        "linux-arm64-musl",
-        "darwin-amd64",
-        "darwin-arm64"
-      ],
-      "commit": "77433f82e9dfa581b4486f465f19124ff16dd50c",
-      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/77433f82e9dfa581b4486f465f19124ff16dd50c/README.md",
+      "platforms": [],
+      "commit": "b2a4233e20db3dad85286652538439d2d15f2617",
+      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/b2a4233e20db3dad85286652538439d2d15f2617/README.md",
       "validation": {
         "metadata": "passed",
         "build": "passed"
@@ -58,13 +51,13 @@
       "docsUrl": null,
       "logoUrl": null,
       "screenshots": [],
-      "latestVersion": "0.1.0",
+      "latestVersion": "0.1.1",
       "platforms": [
         "darwin-arm64",
         "linux-amd64-gnu"
       ],
-      "commit": "21c10e7614d64f8af7ae8c90a7c43bf592a383f1",
-      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/21c10e7614d64f8af7ae8c90a7c43bf592a383f1/README.md",
+      "commit": "31011b7865454262f72f28ca453f62646945adb9",
+      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/31011b7865454262f72f28ca453f62646945adb9/README.md",
       "validation": {
         "metadata": "passed",
         "build": "passed"
