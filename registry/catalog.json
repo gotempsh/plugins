@@ -1,7 +1,29 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-12-01T12:13:33.252Z",
+  "generated_at": "2026-12-01T14:00:58.523Z",
   "plugins": [
+    {
+      "permissions": [],
+      "name": "agent-board",
+      "title": "Agent Board",
+      "summary": "Shared channels, task leases and threaded updates for people and agents",
+      "description": "Shared channels, task leases and threaded updates for people and agents, over MCP",
+      "author": "Temps Contributors",
+      "category": "Development",
+      "repository": "https://github.com/gotempsh/temps-agent-board",
+      "image": "ghcr.io/gotempsh/temps-agent-board:v0.1.0@sha256:8584311100b16e4032dfc022881b5cb3e3e70234389927eee7a42f47daec0162",
+      "docsUrl": null,
+      "logoUrl": null,
+      "screenshots": [],
+      "latestVersion": "0.1.0",
+      "platforms": [],
+      "commit": "b1e0a27465282f09d2f25a29292e227cccd26db3",
+      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/b1e0a27465282f09d2f25a29292e227cccd26db3/README.md",
+      "validation": {
+        "metadata": "passed",
+        "build": "not_run"
+      }
+    },
     {
       "name": "my-plugin",
       "title": "My plugin",
@@ -10,6 +32,7 @@
       "author": "David Viejo",
       "category": "Development",
       "repository": "https://github.com/gotempsh/temps-plugin-template",
+      "image": "ghcr.io/gotempsh/temps-plugin-template:v0.1.1@sha256:9a30bc5cc49b646e2858905c9320b26c9e9c033a93375d445efa6b7f36b93909",
       "docsUrl": null,
       "logoUrl": null,
       "screenshots": [
@@ -30,7 +53,7 @@
       "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-template/b2a4233e20db3dad85286652538439d2d15f2617/README.md",
       "validation": {
         "metadata": "passed",
-        "build": "passed"
+        "build": "not_run"
       }
     },
     {
@@ -48,6 +71,7 @@
       "author": "Temps Contributors",
       "category": "SEO",
       "repository": "https://github.com/gotempsh/temps-plugin-site-crawl",
+      "image": "ghcr.io/gotempsh/temps-plugin-site-crawl:v0.1.1@sha256:828fb8df973848665183b9533c5c2f2a068e7a748106a2612c0df775712d5197",
       "docsUrl": null,
       "logoUrl": null,
       "screenshots": [],
@@ -60,7 +84,7 @@
       "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/31011b7865454262f72f28ca453f62646945adb9/README.md",
       "validation": {
         "metadata": "passed",
-        "build": "passed"
+        "build": "not_run"
       }
     }
   ]
