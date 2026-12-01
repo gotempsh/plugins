@@ -1,0 +1,6 @@
+{
+  "repo": "gotempsh/temps-agent-board",
+  "categories": ["developer-tools", "automation"],
+  "image": "ghcr.io/gotempsh/temps-agent-board:v0.1.0@sha256:8584311100b16e4032dfc022881b5cb3e3e70234389927eee7a42f47daec0162",
+  "commit": "b1e0a27465282f09d2f25a29292e227cccd26db3"
+}

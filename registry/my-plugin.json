@@ -1,4 +1,6 @@
 {
   "repo": "gotempsh/temps-plugin-template",
-  "categories": ["developer-tools"]
+  "categories": ["developer-tools"],
+  "image": "ghcr.io/gotempsh/temps-plugin-template:v0.1.1@sha256:9a30bc5cc49b646e2858905c9320b26c9e9c033a93375d445efa6b7f36b93909",
+  "commit": "b2a4233e20db3dad85286652538439d2d15f2617"
 }
