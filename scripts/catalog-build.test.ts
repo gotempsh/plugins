@@ -11,12 +11,16 @@ for (const path of ["../.github/workflows/catalog.yml", "./validate-build.sh"]) 
       expect(command).toContain('--cap-drop=ALL');
       expect(command).toContain('--security-opt=no-new-privileges');
     }
-    expect(source).toContain('--network=none');
-    expect(source).toContain('--ignore-scripts');
+    if (path === "./validate-build.sh") {
+      expect(source).toContain('--network=none');
+      expect(source).toContain('--ignore-scripts');
+    } else expect(source).toContain("bash scripts/validate-build.sh");
   });
 }
 
-for (const path of ["../.github/workflows/catalog.yml", "./validate-build.sh"]) {
+// The workflow runs validate-build.sh for both PR and refresh builds, so the
+// build limits live there.
+for (const path of ["./validate-build.sh"]) {
   test(`${path}: dependency extraction has bounded space for frontend toolchains`, async () => {
     const source = await Bun.file(new URL(path, import.meta.url)).text();
     const buildLimits = source.split("\n").filter(line => line.includes("--memory=2g"));

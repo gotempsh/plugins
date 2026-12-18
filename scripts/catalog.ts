@@ -32,7 +32,7 @@ export function imageLocation(image: string): { host: string; repository: string
  * and follows its default branch. A plugin published as a container image
  * also pins `image` and the `commit` that image was built from.
  */
-export type Listing = { repo: string; categories: string[]; image?: string; commit?: string };
+export type Listing = { repo: string; categories: string[]; image?: string; commit?: string; path?: string; ref?: string };
 export type CatalogPermission = { permission: string; required: boolean; reason: string };
 const permissionNames = new Set(['ai_generate', 'projects_read', 'environments_read', 'deployments_read', 'events_read', 'api_read', 'api_write']);
 
@@ -52,7 +52,7 @@ export function parsePermissions(value: unknown, context: string): CatalogPermis
 export type CatalogPlugin = {
   permissions?: CatalogPermission[];
   name: string; title: string; summary: string; description: string; author: string;
-  category: string; repository: string; docsUrl: string | null; logoUrl: string | null;
+  category: string; repository: string; path?: string; ref?: string; docsUrl: string | null; logoUrl: string | null;
   screenshots: { url: string; alt: string; caption: string }[];
   latestVersion: string; platforms: string[]; commit: string; readmeUrl: string;
   /** Present when the plugin is added from a published image, named by digest. */
@@ -60,12 +60,30 @@ export type CatalogPlugin = {
   validation: { metadata: "passed"; build: "not_run" | "passed" };
 };
 
+/** Same canonical, repository-relative selector accepted by the host installer. */
+export function validPath(path: string): boolean {
+  return path.length <= 512 && (path === "" || path.split("/").every(part =>
+    /^[A-Za-z0-9_.-]+$/.test(part) && ![".", "..", ".git"].includes(part.toLowerCase())));
+}
+
+export function validRef(ref: string): boolean {
+  return ref.length > 0 && ref.length <= 128 && !ref.startsWith("-") &&
+    /^[A-Za-z0-9_./-]+$/.test(ref) && !ref.includes("..");
+}
+
+
 export function parseListing(filename: string, value: unknown): Listing {
   if (!namePattern.test(filename)) throw new Error(`Invalid listing filename: ${filename}`);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${filename}: expected object`);
   const data = value as Record<string, unknown>;
-  const keys = Object.keys(data).sort().join(",");
-  if (keys !== "categories,repo" && keys !== "categories,commit,image,repo") throw new Error(`${filename}: only repo and categories are allowed, with image and commit together for a plugin published as an image`);
+  const keys = Object.keys(data);
+  if (keys.some(key => !["categories", "repo", "path", "ref", "image", "commit"].includes(key))) throw new Error(`${filename}: only repo, categories, path and ref are allowed, with image and commit together for a plugin published as an image`);
+  if (("image" in data) !== ("commit" in data)) throw new Error(`${filename}: list image and commit together`);
+  // An image listing pins the commit its image was built from; a ref only
+  // chooses what a source listing follows.
+  if ("image" in data && "ref" in data) throw new Error(`${filename}: a listing with an image names its commit, not a ref`);
+  if (data.path !== undefined && (typeof data.path !== "string" || !data.path || !validPath(data.path))) throw new Error(`${filename}: invalid plugin path`);
+  if (data.ref !== undefined && (typeof data.ref !== "string" || !validRef(data.ref))) throw new Error(`${filename}: invalid Git ref`);
   if (typeof data.repo !== "string" || !repoPattern.test(data.repo) || data.repo.includes("..")) throw new Error(`${filename}: invalid GitHub owner/repo`);
   if ("image" in data) {
     const image = typeof data.image === "string" ? imageLocation(data.image) : null;
@@ -110,15 +128,15 @@ type Source = { manifest: any; version: unknown; description: unknown; displayNa
  * `package.json` and its `temps` key, or for a plugin that has none (one not
  * written in TypeScript) `Cargo.toml` and its `[package.metadata.temps]` table.
  */
-async function readSource(repo: string, sha: string, fetcher: typeof fetch): Promise<Source> {
-  const packageJson = await githubText(repo, sha, "package.json", fetcher, true);
+async function readSource(repo: string, sha: string, fetcher: typeof fetch, prefix = ""): Promise<Source> {
+  const packageJson = await githubText(repo, sha, `${prefix}package.json`, fetcher, true);
   if (packageJson !== null) {
     const pkg = JSON.parse(packageJson);
     if (!pkg?.temps || typeof pkg.temps !== "object") throw new Error(`${repo}: package.json missing temps manifest`);
     return { manifest: pkg.temps, version: pkg.version, description: pkg.description, displayName: pkg.displayName, author: typeof pkg.author === "string" ? pkg.author : pkg.author?.name, compiled: true };
   }
-  const cargoToml = await githubText(repo, sha, "Cargo.toml", fetcher, true);
-  if (cargoToml === null) throw new Error(`${repo}@${sha}: missing package.json or Cargo.toml`);
+  const cargoToml = await githubText(repo, sha, `${prefix}Cargo.toml`, fetcher, true);
+  if (cargoToml === null) throw new Error(`${repo}@${sha}: missing ${prefix}package.json or ${prefix}Cargo.toml`);
   const crate = (Bun.TOML.parse(cargoToml) as any)?.package;
   const manifest = crate?.metadata?.temps;
   if (!manifest || typeof manifest !== "object") throw new Error(`${repo}: Cargo.toml missing [package.metadata.temps]`);
@@ -182,21 +200,23 @@ export async function resolvePlugin(name: string, listing: Listing, fetcher: typ
   const repo = await githubJson(`${API}/repos/${listing.repo}`, fetcher);
   if (repo.private || repo.full_name?.toLowerCase() !== listing.repo.toLowerCase()) throw new Error(`${listing.repo}: repository is private or renamed`);
   // An image was built from one commit, so its listing names it. A plugin
-  // compiled from source follows its default branch.
+  // compiled from source follows its ref, or the default branch.
   let sha = listing.commit;
+  let ref: string | undefined;
   if (sha === undefined) {
-    const branch = requiredString(repo.default_branch, `${listing.repo} default branch`);
-    const commit = await githubJson(`${API}/repos/${listing.repo}/commits/${encodeURIComponent(branch)}`, fetcher);
+    ref = requiredString(listing.ref ?? repo.default_branch, `${listing.repo} default branch`);
+    const commit = await githubJson(`${API}/repos/${listing.repo}/commits/${encodeURIComponent(ref)}`, fetcher);
     sha = requiredString(commit.sha, `${listing.repo} commit`);
   }
   if (!shaPattern.test(sha)) throw new Error(`${listing.repo}: invalid commit SHA`);
-  const source = await readSource(listing.repo, sha, fetcher);
+  const prefix = listing.path ? `${listing.path}/` : "";
+  const source = await readSource(listing.repo, sha, fetcher, prefix);
   const { manifest } = source;
   // Only a TypeScript entrypoint is compiled here to check a source listing.
   if (!source.compiled && listing.image === undefined) throw new Error(`${listing.repo}: a plugin without package.json is listed by its image and commit`);
   if (requiredString(manifest.name, `${listing.repo} temps.name`) !== name) throw new Error(`${listing.repo}: temps.name must match ${name}`);
   if (listing.image !== undefined) await verifyImage(listing.image, fetcher);
-  const readme = await githubText(listing.repo, sha, "README.md", fetcher);
+  const readme = await githubText(listing.repo, sha, `${prefix}README.md`, fetcher);
   if (!readme.trim()) throw new Error(`${listing.repo}: README.md is empty`);
   const title = requiredString(manifest.title ?? source.displayName ?? name, `${listing.repo} title`);
   const summary = requiredString(manifest.summary ?? source.description, `${listing.repo} summary`);
@@ -206,10 +226,10 @@ export async function resolvePlugin(name: string, listing: Listing, fetcher: typ
   const platforms = Array.isArray(manifest.platforms) ? manifest.platforms : [];
   if (platforms.some((p: unknown) => typeof p !== "string" || !/^[a-z0-9_-]+$/.test(p))) throw new Error(`${listing.repo}: invalid platforms`);
   const permissions = parsePermissions(manifest.permissions, `${listing.repo} temps.permissions`);
-  const rawBase = `https://raw.githubusercontent.com/${listing.repo}/${sha}`;
+  const rawBase = `https://raw.githubusercontent.com/${listing.repo}/${sha}${listing.path ? `/${listing.path}` : ""}`;
   const asset = (path: unknown): string | null => {
     if (path == null) return null;
-    if (typeof path !== "string" || !/^(?!\/)(?!.*(?:^|\/)\.\.?\/)[a-zA-Z0-9_./-]+$/.test(path)) throw new Error(`${listing.repo}: invalid asset path`);
+    if (typeof path !== "string" || !path || !validPath(path)) throw new Error(`${listing.repo}: invalid asset path`);
     return `${rawBase}/${path}`;
   };
   const shots = manifest.screenshots ?? [];
@@ -219,6 +239,8 @@ export async function resolvePlugin(name: string, listing: Listing, fetcher: typ
     name, title, summary, description, author: requiredString(author ?? repo.owner?.login, `${listing.repo} author`),
     category: categoryLabels[listing.categories[0]], repository: `https://github.com/${listing.repo}`,
     ...(listing.image !== undefined ? { image: listing.image } : {}),
+    ...(listing.path ? { path: listing.path } : {}),
+    ...(ref !== undefined ? { ref } : {}),
     docsUrl: typeof manifest.docsUrl === "string" && /^https:\/\//.test(manifest.docsUrl) ? manifest.docsUrl : null,
     logoUrl: asset(manifest.logo), screenshots: shots.map((shot: any) => {
       const url = asset(shot?.path);
@@ -238,20 +260,22 @@ export async function generate(root: string, fetcher: typeof fetch = fetch) {
   for (const filename of names) {
     const name = filename.slice(0, -5);
     const listing = parseListing(name, JSON.parse(await readFile(join(registry, filename), "utf8")));
-    if (repos.has(listing.repo.toLowerCase())) throw new Error(`${filename}: duplicate repository`);
-    repos.add(listing.repo.toLowerCase());
+    const identity = `${listing.repo.toLowerCase()}#${listing.path ?? ""}`;
+    if (repos.has(identity)) throw new Error(`${filename}: duplicate repository and path`);
+    repos.add(identity);
     plugins.push(await resolvePlugin(name, listing, fetcher));
   }
-  // Version 2 is the one in which a listing may name an image.
+  // Version 2 is the one in which a listing may name an image or a path.
   return { schema_version: 2, generated_at: new Date().toISOString(), plugins };
 }
 
 /**
  * The plugins this repository compiles to check them: the ones listed as
- * source. An image is built by its author and is only checked to exist.
+ * source, each at its commit and within its path. An image is built by its
+ * author and is only checked to exist.
  */
 export function buildPlan(plugins: CatalogPlugin[]) {
-  return plugins.filter(plugin => plugin.image === undefined).map(plugin => ({ repository: plugin.repository, commit: plugin.commit }));
+  return plugins.filter(plugin => plugin.image === undefined).map(plugin => ({ repository: plugin.repository, path: plugin.path ?? "", ref: plugin.ref, commit: plugin.commit }));
 }
 
 if (import.meta.main) {

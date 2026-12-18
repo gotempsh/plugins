@@ -9,23 +9,47 @@ Open a pull request adding `registry/<plugin-name>.json`:
 }
 ```
 
-The filename must match `temps.name` in the repository's root `package.json`.
-Only public GitHub repositories with a nonempty root `README.md` are supported,
-with a root `package.json` unless the plugin is [published as an
-image](#a-plugin-published-as-an-image). Monorepo paths are deliberately not supported yet;
-the installer must understand paths before listings may specify them. The
+The filename must match `temps.name` in the plugin's `package.json` (or
+`[package.metadata.temps]` in `Cargo.toml`). Only public GitHub repositories
+with a nonempty `README.md` are supported, with a `package.json` unless the
+plugin is [published as an image](#a-plugin-published-as-an-image). The
 generator reads metadata from a pinned commit SHA, not a mutable branch URL.
+
+Optional `path` selects a plugin subdirectory, so one repository can hold
+several plugins, each in its own listing file; omit it for the repository root:
+
+```json
+{
+  "repo": "your-org/plugins",
+  "categories": ["seo"],
+  "path": "lighthouse-plugin",
+  "ref": "main"
+}
+```
+
+The manifest, `README.md`, logo and screenshots are then read from that
+directory. Optional `ref` selects the branch, tag or commit a source listing
+follows; omit it for the default branch. The generator resolves it to an
+immutable commit before reading metadata or building. A listing published as
+an image names its `commit` instead, so it can't also name a `ref`. The same
+repository and path can't be listed twice.
+
+A source listing's directory must contain its own `package.json`, `bun.lock`
+and every source and generated asset the build needs: only that subtree is
+passed to the builder, so dependencies on parent workspace files or sibling
+packages are not supported. Paths are relative and case-sensitive, and can't
+contain empty segments, `.`, `..`, `.git`, backslashes or encoded separators.
 
 Allowed categories: `analytics`, `automation`, `databases`, `developer-tools`,
 `observability`, `seo`, `security`, `other`. The first is the primary category.
 
 The `temps` manifest may supply `title`, `summary`, `description`, `platforms`,
 `docsUrl`, `logo`, and `screenshots` (objects with relative `path`, `alt`, and
-optional `caption`). Logo and screenshot paths are relative to repository root.
+optional `caption`). Logo and screenshot paths are relative to the selected plugin directory.
 Other fields derive from `package.json` and GitHub repository metadata.
 
 Pull-request validation checks metadata and README availability, then installs
-dependencies with lifecycle scripts disabled and compiles the root manifest's
+dependencies with lifecycle scripts disabled and compiles the selected directory's manifest
 entrypoint in a capped, offline container. It does **not** execute the plugin or
 audit its security. The generated catalog records `validation.build: "passed"`
 only when the tested commit matches the catalog commit. Consumers must not
