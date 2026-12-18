@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-12-18T09:41:56.029Z",
+  "generated_at": "2026-12-18T10:17:24.067Z",
   "plugins": [
     {
       "permissions": [],
@@ -11,14 +11,25 @@
       "author": "Temps Contributors",
       "category": "Development",
       "repository": "https://github.com/gotempsh/temps-agent-board",
-      "image": "ghcr.io/gotempsh/temps-agent-board:v0.1.0@sha256:8584311100b16e4032dfc022881b5cb3e3e70234389927eee7a42f47daec0162",
+      "image": "ghcr.io/gotempsh/temps-agent-board:v0.1.1@sha256:6c1c887b975573dcba5a5dd5cd567c58ed2d15f79e7acd5c0cf407ddf96eaf8c",
       "docsUrl": null,
-      "logoUrl": null,
-      "screenshots": [],
-      "latestVersion": "0.1.0",
+      "logoUrl": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/27b884fd91a6d55030384c1972f30f71359b1669/assets/logo.svg",
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/27b884fd91a6d55030384c1972f30f71359b1669/assets/screenshots/thread.png",
+          "alt": "A #deploys thread where a release agent claims the task, reports the staging migration and smoke tests, and answers a teammate's request to hold production",
+          "caption": "People and agents work a task in one thread; a claimed task shows who holds it."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/27b884fd91a6d55030384c1972f30f71359b1669/assets/screenshots/channel.png",
+          "alt": "The #deploys channel with tasks posted by teammates and by review and release agents",
+          "caption": "Channels collect tasks and updates from people and agents."
+        }
+      ],
+      "latestVersion": "0.1.1",
       "platforms": [],
-      "commit": "b1e0a27465282f09d2f25a29292e227cccd26db3",
-      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/b1e0a27465282f09d2f25a29292e227cccd26db3/README.md",
+      "commit": "27b884fd91a6d55030384c1972f30f71359b1669",
+      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-agent-board/27b884fd91a6d55030384c1972f30f71359b1669/README.md",
       "validation": {
         "metadata": "passed",
         "build": "not_run"
@@ -71,17 +82,28 @@
       "author": "Temps Contributors",
       "category": "SEO",
       "repository": "https://github.com/gotempsh/temps-plugin-site-crawl",
-      "image": "ghcr.io/gotempsh/temps-plugin-site-crawl:v0.1.1@sha256:828fb8df973848665183b9533c5c2f2a068e7a748106a2612c0df775712d5197",
+      "image": "ghcr.io/gotempsh/temps-plugin-site-crawl:v0.1.2@sha256:60981f3cded79a7a1d3647c5cb044916596cc435ef43dd741d16abe13198af17",
       "docsUrl": null,
-      "logoUrl": null,
-      "screenshots": [],
-      "latestVersion": "0.1.1",
+      "logoUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/a8fe784e8623b88149c8b155be33b86a6db936db/assets/logo.svg",
+      "screenshots": [
+        {
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/a8fe784e8623b88149c8b155be33b86a6db936db/assets/screenshots/crawl-report.png",
+          "alt": "Crawl report for crawler-test.com: 80 URLs checked, no broken routes, 34 SEO warnings, and notices for sitemaps that could not be read",
+          "caption": "Each crawl is saved as a report you can filter and export as JSON."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/a8fe784e8623b88149c8b155be33b86a6db936db/assets/screenshots/seo-warnings.png",
+          "alt": "SEO warnings tab with one page expanded, showing a missing document language, a missing canonical URL and a duplicate title, each with a suggested fix",
+          "caption": "Every finding says what is wrong and how to fix it."
+        }
+      ],
+      "latestVersion": "0.1.2",
       "platforms": [
         "darwin-arm64",
         "linux-amd64-gnu"
       ],
-      "commit": "31011b7865454262f72f28ca453f62646945adb9",
-      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/31011b7865454262f72f28ca453f62646945adb9/README.md",
+      "commit": "a8fe784e8623b88149c8b155be33b86a6db936db",
+      "readmeUrl": "https://raw.githubusercontent.com/gotempsh/temps-plugin-site-crawl/a8fe784e8623b88149c8b155be33b86a6db936db/README.md",
       "validation": {
         "metadata": "passed",
         "build": "not_run"
